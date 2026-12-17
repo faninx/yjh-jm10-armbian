@@ -31,8 +31,6 @@ compile_atf() {
 
 	display_alert "Compiling ATF" "" "info"
 
-	display_alert "Compiler version" "${ATF_COMPILER}gcc $(eval env "${ATF_COMPILER}gcc" -dumpfullversion -dumpversion)" "info"
-
 	local target_make target_patchdir target_files
 	target_make=$(cut -d';' -f1 <<< "${ATF_TARGET_MAP}")
 	target_patchdir=$(cut -d';' -f2 <<< "${ATF_TARGET_MAP}")
@@ -46,6 +44,15 @@ compile_atf() {
 		return 0
 	fi
 
+	call_extension_method "atf_make_config" <<- 'ATF_MAKE_CONFIG'
+		*Hook to customize the ATF (TF-A) build environment*
+		Called before the compiler checks and make for ATF. make inherits the
+		build environment: export or unset variables to change it, or set
+		CCACHE / ATF_COMPILER, from which CC and CROSS_COMPILE are built.
+	ATF_MAKE_CONFIG
+
+	display_alert "Compiler version" "${ATF_COMPILER}gcc $(eval env "${ATF_COMPILER}gcc" -dumpfullversion -dumpversion)" "info"
+
 	# - "--no-warn-rwx-segment" is *required* for binutils 2.39 - see https://developer.trustedfirmware.org/T996
 	#   - but *not supported* by 2.38, brilliant...
 	# 2026: turns out that *gcc* is the one that takes the flag, and it might or not accept it.
@@ -57,7 +64,7 @@ compile_atf() {
 		return 1
 	}
 	function ld_supports_flag() {
-		{ "$("${ATF_COMPILER}gcc" -print-prog-name=ld)" --help 2> /dev/null | grep -q -- "$1"; } && return 0
+		grep -q -- "$1" <<< "$("$("${ATF_COMPILER}gcc" -print-prog-name=ld)" --help 2> /dev/null)" && return 0
 		return 1
 	}
 	if gcc_accepts_flag --no-warn-rwx-segment; then
@@ -83,10 +90,10 @@ compile_atf() {
 
 	# - ENABLE_BACKTRACE="0" has been added to workaround a regression in ATF. Check: https://github.com/armbian/build/issues/1157
 
-	run_host_command_logged "CROSS_COMPILE='ccache ${ATF_COMPILER}'" CCACHE_BASEDIR="$(pwd)" "CC='ccache ${ATF_COMPILER}gcc'" \
+	run_host_command_logged "CROSS_COMPILE='${CCACHE:+${CCACHE} }${ATF_COMPILER}'" CCACHE_BASEDIR="$(pwd)" "CC='${CCACHE:+${CCACHE} }${ATF_COMPILER}gcc'" \
 		"CFLAGS='-fdiagnostics-color=always -Wno-error=attributes -Wno-error=incompatible-pointer-types'" \
 		"TF_LDFLAGS='${binutils_flags_atf}'" \
-		make ENABLE_BACKTRACE="0" LOG_LEVEL="40" BUILD_STRING="armbian" $target_make "${CTHREADS}"
+		make ENABLE_BACKTRACE="0" LOG_LEVEL="${ATF_LOG_LEVEL:-40}" BUILD_STRING="armbian" $target_make "${CTHREADS}"
 
 	# @TODO: severely missing logging
 	[[ $(type -t atf_custom_postprocess) == function ]] && atf_custom_postprocess 2>&1

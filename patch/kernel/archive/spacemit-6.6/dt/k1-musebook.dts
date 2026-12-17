@@ -781,7 +781,29 @@
 };
 
 &imggpu {
+	operating-points-v2 = <&gpu_opp_table>;
 	status = "okay";
+
+	/* the mux also reaches pll2_d3 at 1 GHz, past the 819 MHz the K1 is rated for */
+	gpu_opp_table: opp-table {
+		compatible = "operating-points-v2";
+
+		opp-409600000 {
+			opp-hz = /bits/ 64 <409600000>;
+		};
+
+		opp-491520000 {
+			opp-hz = /bits/ 64 <491520000>;
+		};
+
+		opp-614400000 {
+			opp-hz = /bits/ 64 <614400000>;
+		};
+
+		opp-819200000 {
+			opp-hz = /bits/ 64 <819200000>;
+		};
+	};
 };
 
 &qspi {
@@ -796,7 +818,57 @@
 		m25p,fast-read;
 		broken-flash-reset;
 		status = "okay";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@00000 {
+				label = "bootinfo";
+				reg = <0x00000 0x10000>;
+			};
+
+			partition@10000 {
+				label = "private";
+				reg = <0x10000 0x10000>;
+			};
+
+			partition@20000 {
+				label = "fsbl";
+				reg = <0x20000 0x40000>;
+			};
+
+			partition@60000 {
+				label = "env";
+				reg = <0x60000 0x10000>;
+			};
+
+			partition@70000 {
+				label = "opensbi";
+				reg = <0x70000 0x30000>;
+			};
+
+			partition@a0000 {
+				label = "uboot";
+				reg = <0xa0000 0xf60000>;
+			};
+		};
 	};
+};
+
+/* the JPEG unit hangs its udev worker, which stalls udevadm settle in the
+ * initramfs for the full timeout on every boot, and nothing here uses it
+ */
+&{/soc/jpu@c02f8000} {
+	status = "disabled";
+};
+
+/* pwm_bl gets a phandle from dtc -@, so pwm_bl.c starts it blanked; let the
+ * panel own it so drm_panel_enable() unblanks it
+ */
+&lcd_lt8911_edp_1920x1080 {
+	backlight = <&pwm_bl>;
 };
 
 &pwm_bl {

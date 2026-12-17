@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0
+# Overlay names: see "Device tree overlay names" in config/boards/README.md of armbian/build.
 dtbo-$(CONFIG_ARCH_ROCKCHIP) += \
 	hinlink-h88k-240x135-lcd.dtbo \
+	lckfb-tspi-1m-exp39-4g-hub.dtbo \
 	rk35xx-radxa-zero-3w-ext-ant.dtbo \
 	rk3308-uart1.dtbo rk3308-uart2.dtbo rk3308-uart3.dtbo \
 	rk3308-otg-host.dtbo \
@@ -30,6 +32,7 @@ dtbo-$(CONFIG_ARCH_ROCKCHIP) += \
 	rockchip-rk3328-mksklipad50-enable-rtc-end1.dtbo \
 	rockchip-rk3328-mksklipad50-enable-v4l2.dtbo \
 	rockchip-rk3328-mkspi-disable-lcd-spi.dtbo \
+	rockchip-rk3328-nanopi-neo3-pwm-fan.dtbo \
 	rockchip-rk3328-opp-1.4ghz.dtbo \
 	rockchip-rk3328-opp-1.5ghz.dtbo \
 	rockchip-rk3328-spi-spidev.dtbo \
@@ -37,14 +40,20 @@ dtbo-$(CONFIG_ARCH_ROCKCHIP) += \
 	rockchip-rk3399-dwc3-0-host.dtbo \
 	rockchip-rk3399-i2c7.dtbo \
 	rockchip-rk3399-i2c8.dtbo \
+	rockchip-rk3399-helios64-cpu-stability.dtbo \
 	rockchip-rk3399-opp-2ghz.dtbo \
 	rockchip-rk3399-pcie-gen2.dtbo \
+	rockchip-rk3399-rock-pi-4-spdif.dtbo \
 	rockchip-rk3399-spi-jedec-nor.dtbo \
 	rockchip-rk3399-spi-spidev.dtbo \
 	rockchip-rk3399-uart4.dtbo \
 	rockchip-rk3399-w1-gpio.dtbo \
 	rockchip-rk3566-sata2.dtbo \
 	rockchip-rk3566-i2c2-m1.dtbo \
+	rockchip-rk3566-opp-2ghz.dtbo \
+	rockchip-rk3566-eltay-rm66-pdm.dtbo \
+	rockchip-rk3566-eltay-rm66-pocketterm35-touch-5d.dtbo \
+	rockchip-rk3566-eltay-rm66-usb-gadget.dtbo \
 	rockchip-rk3566-i2c3-m0.dtbo \
 	rockchip-rk3566-i2c4-m0.dtbo \
 	rockchip-rk3566-pwm7.dtbo \
@@ -54,8 +63,10 @@ dtbo-$(CONFIG_ARCH_ROCKCHIP) += \
 	rockchip-rk3566-uart3-m0.dtbo \
 	rockchip-rk3566-uart7-m2.dtbo \
 	rockchip-rk3566-uart9-m2.dtbo \
+	rockchip-rk3568-dshanpi-r1-disable-pcie.dtbo \
 	rockchip-rk3568-nanopi-r5c-leds.dtbo \
 	rockchip-rk3568-nanopi-r5s-leds.dtbo \
+	rockchip-rk3568-odroidm1-display-vu8m.dtbo \
 	rockchip-rk3568-hk-i2c0.dtbo \
 	rockchip-rk3568-hk-i2c1.dtbo \
 	rockchip-rk3568-hk-pwm1.dtbo \
@@ -67,11 +78,19 @@ dtbo-$(CONFIG_ARCH_ROCKCHIP) += \
 	rockchip-rk3568-hk-uart1.dtbo \
 	rockchip-rk3568-rock-3a-disable-uart2.dtbo \
 	rockchip-rk3588-fanctrl.dtbo \
+	rockchip-rk3588-rock-5-itx-pwm-fan.dtbo \
 	rockchip-rk3588-sata0.dtbo \
 	rockchip-rk3588-sata1.dtbo \
 	rockchip-rk3588-sata2.dtbo \
 	rockchip-rk3588-hdmirx.dtbo \
+	rockchip-rk3588-can0-m0.dtbo \
+	rockchip-rk3588-can0-m1.dtbo \
+	rockchip-rk3588-can1-m0.dtbo \
+	rockchip-rk3588-can1-m1.dtbo \
+	rockchip-rk3588-can2-m0.dtbo \
+	rockchip-rk3588-can2-m1.dtbo \
 	rockchip-rk3588-i2c8-m2.dtbo \
+	rockchip-rk3588-ir-m0.dtbo \
 	rockchip-rk3588-pwm0-m0.dtbo \
 	rockchip-rk3588-pwm0-m1.dtbo \
 	rockchip-rk3588-pwm0-m2.dtbo \
@@ -109,13 +128,19 @@ dtbo-$(CONFIG_ARCH_ROCKCHIP) += \
 	rockchip-rk3588-uart7-m2.dtbo \
 	rockchip-rk3588-uart8-m1.dtbo \
 	rockchip-rk3588-rkvenc-overlay.dtbo \
+	rockchip-rk3588-rkvenc-dual.dtbo \
 	rockchip-rk3588-nanopi-m6-spi-nor-flash.dtbo \
 	rockchip-rk3588-nanopi-m6-display-dsi1-yx35.dtbo \
 	rockchip-rk3588-nanopc-t6-mmc-frequency.dtbo \
-	rockchip-rk3588-odroidm2-weather-board-zero.dtbo
+	rockchip-rk3588-odroidm2-weather-board-zero.dtbo \
+	rockchip-rk3588-odroidm2-display-vu8s.dtbo \
+	rockchip-rk3588-orangepi-5-ap6275p.dtbo \
+	rockchip-rk3588-orangepi-5-ultra-ap6611s.dtbo \
+	rockchip-rk3588-orangepi-5-ultra-rkvenc-dual.dtbo
 
 scr-$(CONFIG_ARCH_ROCKCHIP) += \
-       rockchip-fixup.scr
+       rockchip-fixup.scr \
+       rockchip-rk3399-fixup.scr
 
 dtbotxt-$(CONFIG_ARCH_ROCKCHIP) += \
        README.rockchip-overlays
@@ -123,4 +148,3 @@ dtbotxt-$(CONFIG_ARCH_ROCKCHIP) += \
 dtb-y += $(dtbo-y) $(scr-y) $(dtbotxt-y)
 
 clean-files    := *.dtbo *.scr
-

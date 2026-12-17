@@ -1,3 +1,5 @@
+# @description Installs the `photonicat-pm` DKMS power-management driver for the Ariaboard Photonicat router. Fetches the latest `HackingGate/photonicat-pm` release deb and builds the kernel module in the chroot, forcing `INSTALL_HEADERS=yes`. Requires a kernel with a working headers package and is skipped on kernels ≥ 7.4.
+
 function extension_finish_config__install_kernel_headers_for_photonicat_pm_dkms() {
 
 	if [[ "${KERNEL_HAS_WORKING_HEADERS}" != "yes" ]]; then
@@ -10,13 +12,12 @@ function extension_finish_config__install_kernel_headers_for_photonicat_pm_dkms(
 
 function post_install_kernel_debs__install_photonicat_pm_dkms_package() {
 
-	if linux-version compare "${KERNEL_MAJOR_MINOR}" ge 6.20; then
+	if linux-version compare "${KERNEL_MAJOR_MINOR}" ge 7.4; then
 		display_alert "Kernel version is too recent" "skipping photonicat-pm dkms for kernel v${KERNEL_MAJOR_MINOR}" "warn"
 		return 0
 	fi
 	[[ "${INSTALL_HEADERS}" != "yes" ]] || [[ "${KERNEL_HAS_WORKING_HEADERS}" != "yes" ]] && return 0
-	api_url="https://api.github.com/repos/HackingGate/photonicat-pm/releases/latest"
-	latest_version=$(curl -s "${api_url}" | jq -r '.tag_name')
+	latest_version="$(github_latest_release_tag "HackingGate/photonicat-pm")" || return 1
 	# Get the Debian version from changelog
 	changelog_url="https://raw.githubusercontent.com/HackingGate/photonicat-pm/refs/tags/${latest_version}/debian/changelog"
 	debian_version=$(curl -s "${changelog_url}" | head -1 | grep -oP 'photonicat-pm \(\K[^)]+')

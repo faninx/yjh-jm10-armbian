@@ -61,7 +61,7 @@ function create_new_rootfs_cache_via_debootstrap() {
 			local debootstrap_apt_mirror="http://localhost:3142/${APT_MIRROR}"
 			acng_check_status_or_restart
 			;;
-		no)     ;& # do nothing, fallthrough
+		no) ;& # do nothing, fallthrough
 		"")
 			:  # still do nothing
 			;; # stop falling
@@ -100,10 +100,15 @@ function create_new_rootfs_cache_via_debootstrap() {
 		"'--components=${AGGREGATED_DEBOOTSTRAP_COMPONENTS_COMMA}'" # from aggregation.py
 		"'--skip=check/empty'"                                      # skips check if the rootfs dir is empty at start
 	)
+
+	# Show mmdebstrap's per-package download/install progress when
+	# DEBUG=yes. Default (no flag) keeps the terse log; DEBUG builds
+	# get the solver + fetch lines that are usually needed to
+	# diagnose a bootstrap failure.
+	[[ "${DEBUG}" == "yes" ]] && debootstrap_arguments+=("--verbose")
+
 	fetch_distro_keyring "$RELEASE"
 
-	# This is necessary to debootstrap from a non-official repo
-	[[ $ARCH == loong64 ]] && debootstrap_arguments+=("--keyring=/usr/share/keyrings/debian-ports-archive-keyring.gpg")
 	# Small detour for local apt caching option.
 	local_apt_deb_cache_prepare "before mmdebstrap" # sets LOCAL_APT_CACHE_INFO
 	if [[ "${LOCAL_APT_CACHE_INFO[USE]}" == "yes" ]]; then
@@ -112,23 +117,48 @@ function create_new_rootfs_cache_via_debootstrap() {
 		debootstrap_arguments+=("--customize-hook='sync-out /var/cache/apt/archives/ ${LOCAL_APT_CACHE_INFO[HOST_DEBOOTSTRAP_CACHE_DIR]}'")
 	fi
 
+	# If no managed acng is configured but an apt proxy address is set
+	# (e.g. APT_PROXY_ADDR exported by a CI runner), route mmdebstrap's
+	# downloads through it as a real proxy — the idiomatic --aptopt way the
+	# MANAGE_ACNG case above hints at, and the same proxy the later chroot
+	# apt-get phase uses (runners.sh). Without this the base-system bootstrap
+	# goes direct to the mirror, bypassing the cache. MANAGE_ACNG=yes / a URL
+	# already route through acng's URL-prefix, so this only covers no/unset.
+	if [[ -n "${APT_PROXY_ADDR}" && ("${MANAGE_ACNG}" == "no" || -z "${MANAGE_ACNG}") ]]; then
+		display_alert "Routing mmdebstrap through apt proxy" "http://${APT_PROXY_ADDR##*@}" "info"
+		debootstrap_arguments+=("'--aptopt=Acquire::http::Proxy \"http://${APT_PROXY_ADDR}\"'")
+	fi
+
 	debootstrap_arguments+=("${RELEASE}" "${SDCARD}/" "${debootstrap_apt_mirror}") # release, path and mirror; always last, positional arguments.
 
 	mkdir -p "${SDCARD}/usr/bin"
+
+	# Suppress "Download is performed unsandboxed as root" — the _apt
+	# user may not exist yet in a fresh rootfs. Pre-create an apt config
+	# drop-in on the HOST side before mmdebstrap runs; --skip=check/empty
+	# allows pre-populated rootfs dirs, and mmdebstrap preserves files
+	# that don't belong to any extracted package.
+	mkdir -p "${SDCARD}/etc/apt/apt.conf.d"
+	echo 'APT::Sandbox::User "root";' > "${SDCARD}/etc/apt/apt.conf.d/99-armbian-sandbox"
+
 	deploy_qemu_binary_to_chroot "${SDCARD}" "rootfs" # undeployed near the end of this function
 
 	run_host_command_logged "${debootstrap_bin}" "${debootstrap_arguments[@]}" || {
-		exit_with_error "mmdebstrap failed" "${debootstrap_bin} ${RELEASE} ${DESKTOP_APPGROUPS_SELECTED} ${DESKTOP_ENVIRONMENT} ${BUILD_MINIMAL}"
+		exit_with_error "mmdebstrap failed" "${debootstrap_bin} ${RELEASE} ${DESKTOP_ENVIRONMENT:-cli} ${DESKTOP_TIER:-none} ${BUILD_MINIMAL}"
 	}
 
 	skip_target_check="yes" local_apt_deb_cache_prepare "for mmdebstrap" # just for size reference in logs
-
 
 	[[ ! -f "${SDCARD}/bin/bash" ]] && exit_with_error "mmdebstrap did not produce /bin/bash"
 
 	# Done with mmdebstrap. Clean-up its litterbox.
 	display_alert "Cleaning up after mmdebstrap" "mmdebstrap cleanup" "info"
 	run_host_command_logged rm -rf "${SDCARD}/var/cache/apt" "${SDCARD}/var/lib/apt/lists"
+	rm -f "${SDCARD}/etc/apt/apt.conf.d/99-armbian-sandbox" # build-time only; don't ship in the image
+	# mmdebstrap persists the bootstrap --aptopt (our APT_PROXY_ADDR proxy) as
+	# 99mmdebstrap inside the rootfs. That build-host proxy is meaningless — and
+	# usually unreachable — on the user's machine, breaking their apt. Strip it.
+	rm -f "${SDCARD}/etc/apt/apt.conf.d/99mmdebstrap"
 
 	local_apt_deb_cache_prepare "after mmdebstrap cleanup" # just for size reference in logs
 
@@ -158,7 +188,10 @@ function create_new_rootfs_cache_via_debootstrap() {
 		# @TODO: Should be configurable.
 		sed -e 's/CHARMAP=.*/CHARMAP="UTF-8"/' -e 's/FONTSIZE=.*/FONTSIZE="8x16"/' \
 			-e 's/CODESET=.*/CODESET="guess"/' -i "$SDCARD/etc/default/console-setup"
-		chroot_sdcard LC_ALL=C LANG=C setupcon --save --force
+		# setupcon triggers setfont which fails with KDGETMODE errors
+		# when there's no real console (chroot has no tty). The config
+		# is saved correctly regardless — suppress the noise.
+		chroot_sdcard "LC_ALL=C LANG=C setupcon --save --force 2>/dev/null || true"
 	fi
 
 	# stage: create apt-get sources list (basic Debian/Ubuntu apt sources, no external nor PPAS).
@@ -191,7 +224,7 @@ function create_new_rootfs_cache_via_debootstrap() {
 
 	# stage: install additional packages
 	display_alert "Installing the main packages for" "Armbian" "info"
-	declare -g if_error_detail_message="Installation of Armbian main packages for ${RELEASE} ${DESKTOP_APPGROUPS_SELECTED} ${DESKTOP_ENVIRONMENT} ${BUILD_MINIMAL} failed"
+	declare -g if_error_detail_message="Installation of Armbian main packages for ${RELEASE} ${DESKTOP_ENVIRONMENT:-cli} ${DESKTOP_TIER:-none} ${BUILD_MINIMAL} failed"
 	# First, try to download-only up to 3 times, to work around network/proxy problems.
 	# AGGREGATED_PACKAGES_ROOTFS is generated by aggregation.py
 	chroot_sdcard_apt_get_install_dry_run "${AGGREGATED_PACKAGES_ROOTFS[@]}"
@@ -201,22 +234,17 @@ function create_new_rootfs_cache_via_debootstrap() {
 	chroot_sdcard_apt_get_install "${AGGREGATED_PACKAGES_ROOTFS[@]}"
 
 	# Systemd resolver is not working yet
-	run_host_command_logged rm -fv "${SDCARD}"/etc/resolv.conf
-	run_host_command_logged echo "nameserver $NAMESERVER" ">" "${SDCARD}"/etc/resolv.conf
+	write_build_resolv_conf "${SDCARD}"
 
+	# Install desktop via armbian-config INSIDE rootfs-create (before the
+	# cache tarball is saved) so desktop packages are included in the
+	# rootfs cache. The Armbian apt repo was configured above by
+	# create_sources_list_and_deploy_repo_key, so armbian-config is
+	# installable from apt.armbian.com at this point.
 	if [[ $BUILD_DESKTOP == "yes" ]]; then
-		# how how many items in AGGREGATED_PACKAGES_DESKTOP array
-		display_alert "Installing ${#AGGREGATED_PACKAGES_DESKTOP[@]} desktop packages" "${RELEASE} ${DESKTOP_ENVIRONMENT}" "info"
-
-		# dry-run, make sure everything can be installed.
-		chroot_sdcard_apt_get_install_dry_run "${AGGREGATED_PACKAGES_DESKTOP[@]}"
-
-		# Retry download-only 3 times first.
-		do_with_retries 3 chroot_sdcard_apt_get_install_download_only "${AGGREGATED_PACKAGES_DESKTOP[@]}"
-
-		# Then do the actual install.
-		declare -g if_error_detail_message="Installation of Armbian desktop packages for ${RELEASE} ${DESKTOP_APPGROUPS_SELECTED} ${DESKTOP_ENVIRONMENT} ${BUILD_MINIMAL} failed"
-		chroot_sdcard_apt_get_install "${AGGREGATED_PACKAGES_DESKTOP[@]}"
+		display_alert "Installing desktop via armbian-config" "${DESKTOP_ENVIRONMENT} tier=${DESKTOP_TIER:-mid}" "info"
+		chroot_sdcard_apt_get_install armbian-config
+		chroot_sdcard "SUDO_USER= DEBIAN_FRONTEND=noninteractive DIALOG=read armbian-config --api module_desktops install de=${DESKTOP_ENVIRONMENT} tier=${DESKTOP_TIER:-mid} mode=build"
 	fi
 
 	# stage: check md5 sum of installed packages. Just in case. @TODO: rpardini: this should also be done when a cache is used, not only when it is created
@@ -252,8 +280,7 @@ function create_new_rootfs_cache_via_debootstrap() {
 	display_alert "Free disk space on rootfs" "SDCARD: $(echo -e "${free_space}" | awk -v mp="${SDCARD}" '$6==mp {print $5}')" "info"
 
 	# this is needed for the build process later since resolvconf generated file in /run is not saved
-	run_host_command_logged rm -fv "${SDCARD}"/etc/resolv.conf
-	run_host_command_logged echo "nameserver $NAMESERVER" ">" "${SDCARD}"/etc/resolv.conf
+	write_build_resolv_conf "${SDCARD}"
 
 	# Remove `machine-id` (https://www.freedesktop.org/software/systemd/man/machine-id.html)
 	# Note: As we don't use systemd-firstboot.service functionality, we make it empty to prevent services

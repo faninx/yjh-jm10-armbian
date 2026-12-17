@@ -30,6 +30,14 @@ function compile_kernel() {
 	LOG_SECTION="kernel_prepare_bare_repo_from_oras_gitball" do_with_logging do_with_hooks \
 		kernel_prepare_bare_repo_from_oras_gitball # this sets kernel_git_bare_tree
 
+	call_extension_method "kernel_pre_prepare_git" <<- 'KERNEL_PRE_PREPARE_GIT'
+		*called before the kernel worktree is checked out, reset, cleaned and patched*
+		`kernel_work_dir` is set; it might not exist yet (first build).
+		The worktree still holds whatever the previous build left in it: tracked files patched, untracked files created.
+		Use it to look at that state before `git checkout -f`, `git clean` and the patcher's reset rewrite it.
+		Not part of the kernel artifact version: implementations must not change what ends up in the kernel.
+	KERNEL_PRE_PREPARE_GIT
+
 	# prepare the working copy; this is the actual kernel source tree for this build
 	declare checked_out_revision_ts="" checked_out_revision="undetermined" # set by fetch_from_repo
 	LOG_SECTION="kernel_prepare_git" do_with_logging_unless_user_terminal do_with_hooks kernel_prepare_git
@@ -52,6 +60,13 @@ function compile_kernel() {
 	# Patching.
 	declare hash pre_patch_version
 	kernel_main_patching # has it's own logging sections inside
+
+	call_extension_method "kernel_post_patching" <<- 'KERNEL_POST_PATCHING'
+		*called once the kernel worktree is fully patched, before kernel configuration*
+		`kernel_work_dir` is checked out and patched: drivers, extra patches, series and userpatches applied.
+		`.config` has not been prepared yet. Called even when `PATCH_ONLY=yes` or `CREATE_PATCHES=yes` stop the build here.
+		Not part of the kernel artifact version: implementations must not change what ends up in the kernel.
+	KERNEL_POST_PATCHING
 
 	# Stop after patching.
 	if [[ "${PATCH_ONLY}" == yes ]]; then
@@ -183,9 +198,8 @@ function kernel_dtb_only_build() {
 
 	display_alert "Considering further .dts convenience processing" "for board '${BOARD}' branch '${BRANCH}'" "info"
 
-	# If BOOT_FDT_FILE is not set, bail.
 	if [[ -z "${BOOT_FDT_FILE}" ]]; then
-		display_alert "Board '${BOARD}' branch '${BRANCH}'" "No BOOT_FDT_FILE set for board, skipping further processing" "warn"
+		display_alert "Board '${BOARD}' branch '${BRANCH}' has no BOOT_FDT_FILE" "linux-dtb package produced OK; preprocessed DTS copy skipped. Check board config and any post_family_config_* hook that may unset it." "err"
 		return 0
 	fi
 
@@ -241,7 +255,7 @@ function kernel_dtb_only_build() {
 
 	display_alert "Kernel DTB-only for development" "Normalizing (dtc dts-to-dts) preprocessed FDT" "info"
 	declare preprocessed_fdt_normalized="${SRC}/output/${fdt_dir}-${fdt_file}--${KERNEL_MAJOR_MINOR}-${BRANCH}.preprocessed.normalized.dts"
-	run_host_command_logged dtc -s -I dts -O dts -o "${preprocessed_fdt_normalized}" "${preprocessed_fdt_dest}"
+	run_host_command_logged dtc -@ -s -I dts -O dts -o "${preprocessed_fdt_normalized}" "${preprocessed_fdt_dest}"
 
 	# Remove any phandles by grepping them out. This is not accurate and might be misleading, but sometimes useful for basic diffing across very different devices.
 	declare preprocessed_fdt_normalized_nophandles="${SRC}/output/${fdt_dir}-${fdt_file}--${KERNEL_MAJOR_MINOR}-${BRANCH}.preprocessed.normalized.nophandles.dts"
@@ -257,11 +271,11 @@ function kernel_build() {
 	cd "${kernel_work_dir}" || exit_with_error "Can't cd to kernel_work_dir: ${kernel_work_dir}"
 
 	display_alert "Building kernel" "${LINUXFAMILY} ${LINUXCONFIG} ${build_targets_build[*]}" "info"
-	do_with_ccache_statistics \
+	do_with_compile_wrapper \
 		run_kernel_make_long_running "${install_make_params_quoted[@]@Q}" "${build_targets_build[@]}" # "V=1" # "-s" silent mode, "V=1" verbose mode
 
 	display_alert "Installing kernel" "${LINUXFAMILY} ${LINUXCONFIG} ${build_targets_install[*]}" "info"
-	do_with_ccache_statistics \
+	do_with_compile_wrapper \
 		run_kernel_make_long_running "${install_make_params_quoted[@]@Q}" "${build_targets_install[@]}" # "V=1" # "-s" silent mode, "V=1" verbose mode
 
 	display_alert "Kernel built in" "$((SECONDS - ts)) seconds - ${version}-${LINUXFAMILY}" "info"
@@ -271,6 +285,12 @@ function kernel_package() {
 	local ts=${SECONDS}
 	cd "${kernel_work_dir}" || exit_with_error "Can't cd to kernel_work_dir: ${kernel_work_dir}"
 	display_alert "Packaging kernel" "${LINUXFAMILY} ${LINUXCONFIG}" "info"
+
+	# Build stubble if enabled
+	if [[ "${KERNEL_DO_STUBBLE}" == "yes" ]]; then
+		compile_stubble
+	fi
+
 	prepare_kernel_packaging_debs "${kernel_work_dir}" "${kernel_dest_install_dir}" "${version}" kernel_install_dirs
 	display_alert "Kernel packaged in" "$((SECONDS - ts)) seconds - ${version}-${LINUXFAMILY}" "info"
 }
