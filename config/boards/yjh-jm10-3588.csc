@@ -3,7 +3,7 @@ BOARD_NAME="Yijiahe JM10-3588"
 BOARDFAMILY="rockchip-rk3588"
 BOOT_SOC="rk3588"
 BOARD_MAINTAINER="r-mt"
-KERNEL_TARGET="legacy,vendor"
+KERNEL_TARGET="legacy,vendor,current"
 BOOTCONFIG="rk3588_defconfig"
 
 #JM10_DSA_88E6390="yes"
@@ -14,7 +14,7 @@ BOOTCONFIG="rk3588_defconfig"
 
 
 # 根据 DSA 开关动态选择设备树文件
-if [[ ${JM10_DSA_88E6390} = "yes" ]]; then
+if [[ ${JM10_DSA_88E6390} = "yes" ]] && [[ ${BRANCH} = "vendor" || ${BRANCH} = "legacy" ]]; then
 	BOOT_FDT_FILE="rockchip/rk3588-yjh-jm10-dsa.dtb"
 else
 	BOOT_FDT_FILE="rockchip/rk3588-yjh-jm10.dtb"
@@ -57,6 +57,7 @@ function extension_prepare_config__dsa() {
 }
 
 function custom_kernel_config__JM10-3588_MV88E6XXX() {
+	[[ ${BRANCH} = "vendor" || ${BRANCH} = "legacy" ]] || return 0
 	#if [[ ${JM10_DSA_88E6390} = "yes" ]] && [[ ${BRANCH} = "vendor" || ${BRANCH} = "legacy" ]]; then
 		display_alert "jm10-3588" "Only for Jm10 Hard Change Enabling MV88E6XXX HASH" "info"
 		kernel_config_modifying_hashes+=(
@@ -82,17 +83,7 @@ function custom_kernel_config__JM10-3588_MV88E6XXX() {
 
 function post_family_tweaks__JM10-3588_enable_services() {
 	display_alert "fix armbian upgrade; hold kernel and dtb"
-	if [[ ${BRANCH} = "legacy" ]] ; then
-		display_alert "$BOARD" "Enabling JM10-3588 upgrade lock dtb adn kernel" "info"
-		chroot_sdcard apt-mark hold linux-image-legacy-rk35xx
-		chroot_sdcard apt-mark hold linux-dtb-legacy-rk35xx
-		chroot_sdcard apt-mark hold linux-u-boot-yjh-jm10-3588-legacy
-	else
-		display_alert "$BOARD" "Enabling JM10-3588 upgrade lock dtb adn kernel" "info"
-		chroot_sdcard apt-mark hold linux-image-vendor-rk35xx
-		chroot_sdcard apt-mark hold linux-dtb-vendor-rk35xx
-		chroot_sdcard apt-mark hold linux-u-boot-yjh-jm10-3588-vendor
-	fi
+	chroot_sdcard apt-mark hold "linux-image-${BRANCH}-${LINUXFAMILY}" "linux-dtb-${BRANCH}-${LINUXFAMILY}" "linux-u-boot-${BOARD}-${BRANCH}"
 
 	display_alert "$BOARD" "Enabling rk3588-bluetooth.service" "info"
 	chroot_sdcard_apt_get_install rfkill
