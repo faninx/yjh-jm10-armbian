@@ -3,7 +3,7 @@ BOARD_NAME="Yijiahe JM10-3588"
 BOARDFAMILY="rockchip-rk3588"
 BOOT_SOC="rk3588"
 BOARD_MAINTAINER="r-mt"
-KERNEL_TARGET="legacy,vendor,current"
+KERNEL_TARGET="legacy,vendor,current,edge"
 BOOTCONFIG="rk3588_defconfig"
 
 #JM10_DSA_88E6390="yes"
