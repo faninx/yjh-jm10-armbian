@@ -5,6 +5,40 @@
 
 # Armbian Linux Build Framework
 
+## 亿嘉和 YJH-JM10（RK3588）
+
+本仓库包含亿嘉和 JM10 主控板的 Armbian 适配。编译时使用 `BOARD=yjh-jm10-3588`。
+
+### 支持情况
+
+| `BRANCH` | 已验证的内核 | 实机验证范围 |
+| --- | --- | --- |
+| `vendor` | 6.1.172 | 普通版 Trixie 最小镜像可启动，并能进入首次登录流程。 |
+| `current` | 6.18.68 | 已验证 eMMC HS400 Enhanced Strobe、首次扩容和风扇转动。 |
+| `edge` | 7.3.9 | 已验证 eMMC HS400 Enhanced Strobe、首次扩容、温区和风扇设备注册。RT5651 声卡可识别，启动日志中未出现 IRQ 0 报错。 |
+
+`current` 和 `edge` 默认使用 8 位 eMMC、HS400 Enhanced Strobe，时钟上限为 200 MHz。两者沿用 U-Boot 设置的 eMMC 引脚，并保留 RT5651 扬声器路由。风扇的首个温控阈值为 55 °C。板上的卡槽是 SIM 卡槽，设备树已移除 microSD 和耳机口配置。
+
+以上版本是实机测试记录，构建时的小版本会随内核分支更新。`legacy`、外接 DSA 交换机变体及其他外设功能待进一步实机验证。
+
+### 编译 Debian Trixie 最小镜像
+
+建议在 Debian 13 的 Linux 环境中构建。macOS 用户可使用 Linux 虚拟机。主机空间和内存要求见下方 [Build Host Requirements](#build-host-requirements)。
+
+```bash
+git clone https://github.com/faninx/armbian-build.git
+cd armbian-build
+
+./compile.sh build BOARD=yjh-jm10-3588 BRANCH=current \
+  RELEASE=trixie BUILD_DESKTOP=no BUILD_MINIMAL=yes KERNEL_CONFIGURE=no
+```
+
+将 `BRANCH=current` 改为 `BRANCH=edge` 可编译 7.3 内核镜像，改为 `BRANCH=vendor` 可编译 Rockchip 6.1 内核镜像。有 MV88E6390 硬改交换机的板子可在 `vendor` 命令中追加 `JM10_DSA_88E6390=yes`，选择对应的 DSA 设备树。
+
+镜像和 SHA-256 校验文件位于 `output/images/`。默认文件名包含 Armbian 版本、板型、发行版和内核版本，例如 `Armbian-unofficial_27.02.0-trunk_Yjh-jm10-3588_trixie_current_6.18.68_minimal.img`。
+
+板级配置见 [JM10 板卡配置](config/boards/yjh-jm10-3588.csc)。设备树和内核补丁分别位于 [`vendor` 6.1](userpatches/kernel/rk35xx-vendor-6.1/)、[`current` 6.18](userpatches/kernel/archive/rockchip64-6.18/) 和 [`edge` 7.3](userpatches/kernel/archive/rockchip64-7.3/)。
+
 ## Purpose of This Repository
 
 The **Armbian Linux build framework** builds customizable OS images based on **Debian** or **Ubuntu** for **single-board computers (SBCs)** and other embedded devices. It assembles the kernel, bootloader, firmware, device trees and root filesystem into a reproducible image, with per-board and per-family configuration.
