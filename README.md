@@ -19,6 +19,10 @@
 
 `current` 和 `edge` 默认使用 8 位 eMMC、HS400 Enhanced Strobe，时钟上限为 200 MHz。两者沿用 U-Boot 设置的 eMMC 引脚，并保留 RT5651 扬声器路由。风扇的首个温控阈值为 55 °C。板上的卡槽是 SIM 卡槽，设备树已移除 microSD 和耳机口配置。
 
+`current` 和 `edge` 默认集成 Mesa GPU 驱动。`edge` 已在 JM10 上验证 Mali-G610、JPEG 硬件解码和 RGA3 core0 硬件缩放。三个 Rocket NPU 核心均已完成驱动注册，实际推理待实机验证。当前 RGA3 主线驱动只启用第一个核心。
+
+Trixie 和 Ubuntu 26.04 的 `edge` 镜像还集成 Mesa OpenCL、Teflon、LiteRT、GStreamer、V4L2 工具和 BlueZ。LiteRT 位于 `/opt/jm10-npu`。Trixie 使用 Mesa Backports，GStreamer 仍使用发行版的 1.26 系列。Ubuntu 提供 GStreamer 1.28，支持 RK3588 HEVC 解码器所需的新 V4L2 控制。新版用户态组件可使用 [`tools/verify-jm10.py`](tools/verify-jm10.py) 在板上验证。
+
 以上版本是实机测试记录，构建时的小版本会随内核分支更新。`legacy`、外接 DSA 交换机变体及其他外设功能待进一步实机验证。
 
 ### 编译 Debian Trixie 最小镜像
@@ -26,8 +30,8 @@
 建议在 Debian 13 的 Linux 环境中构建。macOS 用户可使用 Linux 虚拟机。主机空间和内存要求见下方 [Build Host Requirements](#build-host-requirements)。
 
 ```bash
-git clone https://github.com/faninx/armbian-build.git
-cd armbian-build
+git clone https://github.com/faninx/yjh-jm10-armbian.git
+cd yjh-jm10-armbian
 
 ./compile.sh build BOARD=yjh-jm10-3588 BRANCH=current \
   RELEASE=trixie BUILD_DESKTOP=no BUILD_MINIMAL=yes KERNEL_CONFIGURE=no

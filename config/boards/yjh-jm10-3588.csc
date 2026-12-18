@@ -27,6 +27,47 @@ IMAGE_PARTITION_TABLE="gpt"
 # SRC_EXTLINUX="yes"
 # SRC_CMDLINE="rootwait earlycon=uart8250,mmio32,0xfeb50000 console=ttyFIQ0 irqchip.gicv3_pseudo_nmi=0 rootfstype=ext4"
 
+function extension_prepare_config__JM10_gpu_userspace() {
+	[[ ${BRANCH} == "current" || ${BRANCH} == "edge" ]] || return 0
+	local -a mesa_packages=(libegl-mesa0 libgl1-mesa-dri libglx-mesa0 libgbm1 mesa-vulkan-drivers)
+	add_packages_to_image libegl1 libgl1 libgles2 libvulkan1 mesa-utils vulkan-tools
+
+	if [[ ${BRANCH} == "edge" && ( ${RELEASE} == "trixie" || ${RELEASE} == "resolute" ) ]]; then
+		mesa_packages+=(mesa-opencl-icd mesa-teflon-delegate)
+		add_packages_to_image clinfo v4l-utils strace bluez python3-venv ffmpeg \
+			gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+	fi
+
+	if [[ ${BRANCH} == "edge" && ${RELEASE} == "trixie" ]]; then
+		local package
+		for package in "${mesa_packages[@]}"; do
+			add_packages_to_image "${package}/trixie-backports"
+		done
+	else
+		add_packages_to_image "${mesa_packages[@]}"
+	fi
+}
+
+function post_family_tweaks__JM10_accelerator_userspace() {
+	[[ ${BRANCH} == "edge" && ( ${RELEASE} == "trixie" || ${RELEASE} == "resolute" ) ]] || return 0
+	if [[ ${RELEASE} == "trixie" ]]; then
+		install -d -m 755 "${SDCARD}/etc/apt/preferences.d" "${SDCARD}/etc/profile.d"
+		cat > "${SDCARD}/etc/apt/preferences.d/jm10-mesa-backports" <<-'EOF_PIN'
+			Package: src:mesa
+			Pin: release n=trixie-backports
+			Pin-Priority: 990
+		EOF_PIN
+		printf '%s\n' 'export RUSTICL_ENABLE="${RUSTICL_ENABLE:-panfrost}"' > "${SDCARD}/etc/profile.d/jm10-opencl.sh"
+	fi
+
+	display_alert "${BOARD}" "Installing LiteRT in /opt/jm10-npu" "info"
+	chroot_sdcard python3 -m venv /opt/jm10-npu
+	do_with_retries 3 chroot_sdcard /opt/jm10-npu/bin/python -m pip install \
+		--disable-pip-version-check --no-cache-dir --only-binary=:all: ai-edge-litert==2.5.0
+	chroot_sdcard "/opt/jm10-npu/bin/python -c 'import numpy; from ai_edge_litert.interpreter import Interpreter, OpResolverType, load_delegate'"
+	test -f "${SDCARD}/usr/lib/teflon/libteflon.so"
+}
+
 
 function post_family_tweaks_bsp__JM10-3588() {
 	display_alert "$BOARD" "Installing rk3588-bluetooth.service" "info"
