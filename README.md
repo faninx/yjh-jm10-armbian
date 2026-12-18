@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `vendor` | 6.1.172 | 普通版 Trixie 最小镜像可启动，并能进入首次登录流程。 |
 | `current` | 6.18.68 | 已验证 eMMC HS400 Enhanced Strobe、首次扩容和风扇转动。 |
-| `edge` | 7.3.9 | 已验证 eMMC HS400 Enhanced Strobe、首次扩容、温区和风扇设备注册。RT5651 声卡可识别，启动日志中未出现 IRQ 0 报错。WiFi 已按上游 brcmfmac PCIe 方案适配，待实机验证。 |
+| `edge` | 7.3.9 | 已验证 eMMC HS400 Enhanced Strobe、首次扩容、温区和风扇设备注册。RT5651 声卡可识别，启动日志中未出现 IRQ 0 报错。WiFi 已验证：BCM43752 PCIe 枚举、brcmfmac 驱动绑定和固件加载正常。 |
 
 `current` 和 `edge` 默认使用 8 位 eMMC、HS400 Enhanced Strobe，时钟上限为 200 MHz。两者沿用 U-Boot 设置的 eMMC 引脚，并保留 RT5651 扬声器路由。风扇的首个温控阈值为 55 °C。板上的卡槽是 SIM 卡槽，设备树已移除 microSD 和耳机口配置。
 
@@ -33,12 +33,30 @@ Trixie 和 Ubuntu 26.04 的 `edge` 镜像还集成 Mesa OpenCL、Teflon、LiteRT
 
 蓝牙经 uart1 由 `brcm_patchram_plus` 处理，固件为 `BCM4362A2.hcd`。
 
-板上确认无线是否工作：
+实机验证结果：`lspci` 显示 `14e4:449d` BCM43752 rev 02，`brcmfmac` 绑定成功并加载 `brcmfmac43752-pcie` 固件。接口由 `wlan0` 改名为 `wlP2p33s0`，这是 brcmfmac 的默认命名。日志里的 `no txcap_blob available` 只表示缺少可选 blob，不影响工作。
+
+板上确认无线：
 
 ```bash
 lspci -nn | grep -i broadcom
-ip -br link
+dmesg | grep -i brcmfmac
 iw dev
+```
+
+镜像使用 netplan 和 systemd-networkd，没有 NetworkManager。连接 WiFi 时在 `/etc/netplan` 增加一份无线配置，注意接口名是 `wl*` 而不是 `wlan*`：
+
+```yaml
+network:
+  version: 2
+  renderer: networkd
+  wifis:
+    wl-p2p33s0:
+      match:
+        name: "wl*"
+      dhcp4: true
+      access-points:
+        "your-ssid":
+          password: "your-password"
 ```
 
 ### 编译 Debian Trixie 最小镜像
