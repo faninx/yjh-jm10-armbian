@@ -8,6 +8,11 @@ function extension_prepare_config__jm10_vendor_bsp() {
 		mesa-utils vulkan-tools clinfo v4l-utils
 }
 
+# RGA2 requires buffers allocated from the standard DMA32 heaps.
+function custom_kernel_config__jm10_vendor_bsp_dma32() {
+	opts_y+=("DMABUF_HEAPS_SYSTEM_DMA32")
+}
+
 # The Mali userspace requires the vendor KMD, including on desktop builds.
 function extension_finish_config__jm10_vendor_bsp() {
 	local overlay overlay_list="${DEFAULT_OVERLAYS:-}"

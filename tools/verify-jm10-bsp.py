@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 
@@ -399,8 +400,16 @@ def test_rga(work, ffmpeg):
                       "-frames:v", str(FRAMES), "-pix_fmt", "nv12", "-f", "rawvideo", str(output))
         return f"{WIDTH}x{HEIGHT} -> 128x128，" + compare_pixels(output, expected, max_mae=2.0)
 
-    for core, title in (("rga3_core0", "RGA3 core0"), ("rga3_core1", "RGA3 core1"), ("rga2_core0", "RGA2 core0")):
+    for core, title in (("rga3_core0", "RGA3 core0"), ("rga3_core1", "RGA3 core1")):
         execute_test(f"{title} 硬件缩放", lambda: resize(core))
+
+    dma32_heaps = [Path("/dev/dma_heap") / name for name in ("system-dma32", "system-uncached-dma32")]
+    if all(heap.is_char_device() for heap in dma32_heaps):
+        report("PASS", "RGA2 DMA32 heap", "system-dma32 / system-uncached-dma32")
+        execute_test("RGA2 core0 硬件缩放", lambda: resize("rga2_core0"))
+    else:
+        report("FAIL", "RGA2 DMA32 heap", "缺少 DMA32 heap，需更新 vendor BSP 内核")
+        report("SKIP", "RGA2 core0 硬件缩放", "无法保证使用 RGA2 支持的 4 GiB 以下物理内存")
 
 
 NPU_SOURCE = r'''
@@ -520,7 +529,7 @@ def test_npu(work, ffmpeg, assets, offline):
         return
     compiler = shutil.which("g++")
     if not compiler:
-        report("SKIP", "NPU 实际推理", "缺少 g++；BSP 镜像需要保留 C++ 编译工具")
+        report("SKIP", "NPU 实际推理", "缺少 g++；请安装 g++ 后再运行 NPU 测试")
         return
     try:
         rgb = work / "dog.rgb"
@@ -560,24 +569,54 @@ def test_wifi(scan):
         parents = ((netdev / "device").resolve(), (netdev / "phy80211/device").resolve())
         if any(parent in pci_paths or pci_paths.intersection(parent.parents) for parent in parents):
             board_interfaces.append(interface)
+    # The vendor DHD driver exports its PCI driver as pcieh and netdev as wl.
+    if not board_interfaces and "pcieh" in drivers and shutil.which("ethtool"):
+        for interface in interfaces:
+            info_code, info = run("ethtool", "-i", interface)
+            if info_code == 0 and re.search(r"(?im)^driver:\s*(?:wl|dhd|bcmdhd)\s*$", info):
+                board_interfaces.append(interface)
     if code == 0 and interfaces and not board_interfaces and drivers:
-        report("SKIP", "AP6275P Wi-Fi 接口注册", "有无线接口，但无法通过 sysfs 关联板载 PCIe 设备。" + output)
+        report("SKIP", "AP6275P Wi-Fi 接口注册", "无法确认板载 PCIe 设备对应接口。" + output)
     else:
         check(code == 0 and bool(board_interfaces), "AP6275P Wi-Fi 接口注册",
               ", ".join(board_interfaces) or output or "未发现板载无线接口")
-    for interface in board_interfaces:
-        code, link = run("iw", "dev", interface, "link")
+
+    # Permit a scan of the single visible WLAN even when DHD omits the parent link.
+    scan_interfaces = board_interfaces or (interfaces if len(interfaces) == 1 and drivers else [])
+    for interface in scan_interfaces:
+        _, link = run("iw", "dev", interface, "link")
         print(f"Wi-Fi {interface}: {link or '无法读取连接状态'}")
-        if scan:
-            code, result = run("iw", "dev", interface, "scan", timeout=30)
-            networks = re.findall(r"(?m)^\s*SSID:\s*(.+)$", result)
-            check(code == 0 and bool(networks), f"Wi-Fi {interface} 扫描", f"发现 {len(networks)} 个 SSID" if networks else result[-1000:] or "未发现网络")
+        if not scan:
+            continue
+        flags = read_text(Path("/sys/class/net") / interface / "flags")
+        brought_up = bool(flags) and not (int(flags, 16) & 1)
+        if brought_up:
+            up_code, up_output = run("ip", "link", "set", "dev", interface, "up")
+            if up_code:
+                report("FAIL", f"Wi-Fi {interface} 启用", up_output)
+                continue
+            time.sleep(1)
+        try:
+            scan_code, result = run("iw", "dev", interface, "scan", timeout=30)
+            networks = re.findall(r"(?m)^\s*BSS\s+(\S+)", result)
+            if scan_code:
+                report("FAIL", f"Wi-Fi {interface} 扫描", result[-1000:])
+            elif networks:
+                report("PASS", f"Wi-Fi {interface} 扫描", f"发现 {len(networks)} 个 BSS")
+            else:
+                report("SKIP", f"Wi-Fi {interface} 扫描", "扫描完成，未发现附近接入点")
+        finally:
+            if brought_up:
+                down_code, down_output = run("ip", "link", "set", "dev", interface, "down")
+                if down_code:
+                    report("FAIL", f"Wi-Fi {interface} 恢复状态", down_output)
 
 
 def default_assets():
     script = Path(__file__).resolve()
     candidates = (script.parent, script.parent / "jm10-vendor-test-data",
-                  script.parent.parent / "output/jm10-vendor-test-data")
+                  script.parent.parent / "output/jm10-vendor-test-data",
+                  Path("/usr/local/share/jm10-vendor-test-data"))
     for directory in candidates:
         if all((directory / name).is_file() for name in RKNN_ASSETS):
             return directory
@@ -588,7 +627,7 @@ def main():
     parser = argparse.ArgumentParser(description="JM10 vendor 6.1 BSP 硬件加速验证")
     parser.add_argument("--assets-dir", type=Path, default=None, help="RKNN 官方模型及测试图片所在目录")
     parser.add_argument("--offline", action="store_true", help="仅使用本地 RKNN 测试数据")
-    parser.add_argument("--scan-wifi", action="store_true", help="额外执行 Wi-Fi 扫描（接口需已启用）")
+    parser.add_argument("--scan-wifi", action="store_true", help="额外执行 Wi-Fi 扫描，并恢复原接口启用状态")
     args = parser.parse_args()
     if sys.platform != "linux" or os.geteuid() != 0:
         parser.exit(1, "请在 JM10 上使用 sudo python3 verify-jm10-bsp.py 运行。\n")

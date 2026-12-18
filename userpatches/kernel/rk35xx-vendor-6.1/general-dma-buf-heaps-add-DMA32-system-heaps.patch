@@ -1,0 +1,123 @@
+Subject: [PATCH] dma-buf: heaps: add optional DMA32 system heaps
+
+RGA2 requires DMA buffers below 4 GiB. Export the DMA32 heap names
+used by Rockchip MPP, while retaining the normal system heap.
+
+diff --git a/drivers/dma-buf/heaps/Kconfig b/drivers/dma-buf/heaps/Kconfig
+--- a/drivers/dma-buf/heaps/Kconfig
++++ b/drivers/dma-buf/heaps/Kconfig
+@@ -4,6 +4,13 @@
+ 	help
+ 	  Choose this option to enable the system dmabuf heap. The system heap
+ 	  is backed by pages from the buddy allocator. If in doubt, say Y.
++
++config DMABUF_HEAPS_SYSTEM_DMA32
++	bool "DMA-BUF 32-bit system heaps"
++	depends on DMABUF_HEAPS_SYSTEM && ZONE_DMA32
++	help
++	  Export cached and uncached system heaps backed by DMA32 pages.
++	  These heaps support devices with 32-bit physical address limits.
+ 
+ config DMABUF_HEAPS_CMA
+ 	bool "DMA-BUF CMA Heap"
+diff --git a/drivers/dma-buf/heaps/system_heap.c b/drivers/dma-buf/heaps/system_heap.c
+--- a/drivers/dma-buf/heaps/system_heap.c
++++ b/drivers/dma-buf/heaps/system_heap.c
+@@ -438,9 +438,11 @@
+ };
+ 
+ static struct page *alloc_largest_available(unsigned long size,
+-					    unsigned int max_order)
++					    unsigned int max_order,
++					    bool dma32)
+ {
+ 	struct page *page;
++	gfp_t flags;
+ 	int i;
+ 
+ 	for (i = 0; i < NUM_ORDERS; i++) {
+@@ -449,7 +451,11 @@
+ 		if (max_order < orders[i])
+ 			continue;
+ 
+-		page = alloc_pages(order_flags[i], orders[i]);
++		flags = order_flags[i];
++		if (dma32)
++			flags = (flags & ~__GFP_HIGHMEM) | GFP_DMA32;
++
++		page = alloc_pages(flags, orders[i]);
+ 		if (!page)
+ 			continue;
+ 		return page;
+@@ -472,6 +478,7 @@
+ 	struct scatterlist *sg;
+ 	struct list_head pages;
+ 	struct page *page, *tmp_page;
++	bool dma32 = dma_heap_get_drvdata(heap) != NULL;
+ 	int i, ret = -ENOMEM;
+ 
+ 	buffer = kzalloc(sizeof(*buffer), GFP_KERNEL);
+@@ -496,7 +503,7 @@
+ 			goto free_buffer;
+ 		}
+ 
+-		page = alloc_largest_available(size_remaining, max_order);
++		page = alloc_largest_available(size_remaining, max_order, dma32);
+ 		if (!page)
+ 			goto free_buffer;
+ 
+@@ -590,6 +597,42 @@
+ 	.allocate = system_uncached_heap_not_initialized,
+ };
+ 
++#ifdef CONFIG_DMABUF_HEAPS_SYSTEM_DMA32
++static bool dma32_heap = true;
++static struct dma_heap_ops system_uncached_dma32_heap_ops = {
++	.allocate = system_uncached_heap_not_initialized,
++};
++
++static int system_dma32_heap_create(void)
++{
++	struct dma_heap_export_info exp_info = {
++		.name = "system-dma32",
++		.ops = &system_heap_ops,
++		.priv = &dma32_heap,
++	};
++	struct dma_heap *heap;
++	int ret;
++
++	heap = dma_heap_add(&exp_info);
++	if (IS_ERR(heap))
++		return PTR_ERR(heap);
++
++	exp_info.name = "system-uncached-dma32";
++	exp_info.ops = &system_uncached_dma32_heap_ops;
++	heap = dma_heap_add(&exp_info);
++	if (IS_ERR(heap))
++		return PTR_ERR(heap);
++
++	ret = dma_coerce_mask_and_coherent(dma_heap_get_dev(heap), DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++
++	mb(); /* Set allocate only after the DMA mask is configured. */
++	system_uncached_dma32_heap_ops.allocate = system_uncached_heap_allocate;
++	return 0;
++}
++#endif
++
+ static int system_heap_create(void)
+ {
+ 	struct dma_heap_export_info exp_info;
+@@ -614,7 +657,11 @@
+ 	mb(); /* make sure we only set allocate after dma_mask is set */
+ 	system_uncached_heap_ops.allocate = system_uncached_heap_allocate;
+ 
++#ifdef CONFIG_DMABUF_HEAPS_SYSTEM_DMA32
++	return system_dma32_heap_create();
++#else
+ 	return 0;
++#endif
+ }
+ module_init(system_heap_create);
+ MODULE_LICENSE("GPL v2");
