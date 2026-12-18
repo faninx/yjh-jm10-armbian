@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `vendor` | 6.1.172 | 普通版 Trixie 最小镜像可启动，并能进入首次登录流程。 |
 | `current` | 6.18.68 | 已验证 eMMC HS400 Enhanced Strobe、首次扩容和风扇转动。 |
-| `edge` | 7.3.9 | 已验证 eMMC HS400 Enhanced Strobe、首次扩容、温区和风扇设备注册。RT5651 声卡可识别，启动日志中未出现 IRQ 0 报错。 |
+| `edge` | 7.3.9 | 已验证 eMMC HS400 Enhanced Strobe、首次扩容、温区和风扇设备注册。RT5651 声卡可识别，启动日志中未出现 IRQ 0 报错。WiFi 已按上游 brcmfmac PCIe 方案适配，待实机验证。 |
 
 `current` 和 `edge` 默认使用 8 位 eMMC、HS400 Enhanced Strobe，时钟上限为 200 MHz。两者沿用 U-Boot 设置的 eMMC 引脚，并保留 RT5651 扬声器路由。风扇的首个温控阈值为 55 °C。板上的卡槽是 SIM 卡槽，设备树已移除 microSD 和耳机口配置。
 
@@ -24,6 +24,22 @@
 Trixie 和 Ubuntu 26.04 的 `edge` 镜像还集成 Mesa OpenCL、Teflon、LiteRT、GStreamer、V4L2 工具和 BlueZ。LiteRT 位于 `/opt/jm10-npu`。Trixie 使用 Mesa Backports，GStreamer 仍使用发行版的 1.26 系列。Ubuntu 提供 GStreamer 1.28，支持 RK3588 HEVC 解码器所需的新 V4L2 控制。新版用户态组件可使用 [`tools/verify-jm10.py`](tools/verify-jm10.py) 在板上验证。
 
 以上版本是实机测试记录，构建时的小版本会随内核分支更新。`legacy`、外接 DSA 交换机变体及其他外设功能待进一步实机验证。
+
+### 无线网卡
+
+板载模组丝印为 `AP6275PR3 C115202F`，芯片是 Broadcom BCM43752A2。该模组走 PCIe，不是 SDIO：Rockchip vendor 6.1 的 `dhd_config.c` 把 `ap6275p` 映射到 PCIe 固件 `bcm43752a2_pcie_ag`，所有使用该模组的 BSP 设备树都没有 `&sdio` 节点，vendor 6.1 的启动日志里也看不到 SDIO 控制器。
+
+`current` 和 `edge` 改用上游 `brcmfmac` 驱动，PCI ID 为 `14e4:449d`，固件 `brcmfmac43752-pcie.bin`、`.clm_blob` 和 `.txt` 由 `armbian-firmware` 提供。设备树沿用 vendor 接线：PCIe 复位为 GPIO1 PB4，模组电源使能为 GPIO0 PB2（`vcc3v3_pcie30` 稳压器），host wake 为 GPIO3 PB1。WiFi 节点参考上游 `rk3588-blueberry-edge-v12-linux.dts` 的写法。
+
+蓝牙经 uart1 由 `brcm_patchram_plus` 处理，固件为 `BCM4362A2.hcd`。
+
+板上确认无线是否工作：
+
+```bash
+lspci -nn | grep -i broadcom
+ip -br link
+iw dev
+```
 
 ### 编译 Debian Trixie 最小镜像
 

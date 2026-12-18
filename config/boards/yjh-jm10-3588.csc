@@ -69,6 +69,23 @@ function post_family_tweaks__JM10_accelerator_userspace() {
 }
 
 
+function extension_prepare_config__JM10_wifi_userspace() {
+	[[ ${BRANCH} == "current" || ${BRANCH} == "edge" ]] || return 0
+	add_packages_to_image iw wpasupplicant pciutils
+	return 0
+}
+
+
+function post_family_tweaks__JM10-3588_wifi() {
+	[[ ${BRANCH} == "current" || ${BRANCH} == "edge" ]] || return 0
+
+	# The AP6275P module is a PCIe device, brcmfmac binds it through the PCI id
+	install -d -m 755 "${SDCARD}/etc/modules-load.d"
+	printf '%s\n' 'brcmfmac' > "${SDCARD}/etc/modules-load.d/jm10-wifi.conf"
+	return 0
+}
+
+
 function post_family_tweaks_bsp__JM10-3588() {
 	display_alert "$BOARD" "Installing rk3588-bluetooth.service" "info"
 
