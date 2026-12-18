@@ -19,31 +19,38 @@
 
 `current` 和 `edge` 默认使用 8 位 eMMC、HS400 Enhanced Strobe，时钟上限为 200 MHz。两者沿用 U-Boot 设置的 eMMC 引脚，并保留 RT5651 扬声器路由。风扇的首个温控阈值为 55 °C。板上的卡槽是 SIM 卡槽，设备树已移除 microSD 和耳机口配置。
 
-`current` 和 `edge` 默认集成 Mesa GPU 驱动。`edge` 已在 JM10 上验证 Mali-G610、JPEG 硬件解码和 RGA3 core0 硬件缩放。三个 Rocket NPU 核心均已完成驱动注册，实际推理待实机验证。当前 RGA3 主线驱动只启用第一个核心。
+`current` 和 `edge` 定位为 CPU 计算及服务器用途，保留已有的 GPU、NPU、RGA、JPEG 和 VPU 设备树适配及内核驱动。`edge` 已在 JM10 上验证 Mali-G610、Rocket NPU 推理、JPEG 解码、RGA3 core0 缩放，以及 Ubuntu 26.04 下的 H.264、H.265 和 AV1 硬件解码。
 
-Trixie 和 Ubuntu 26.04 的 `edge` 镜像还集成 Mesa OpenCL、Teflon、LiteRT、GStreamer、V4L2 工具和 BlueZ。LiteRT 位于 `/opt/jm10-npu`。Trixie 使用 Mesa Backports，GStreamer 仍使用发行版的 1.26 系列。Ubuntu 提供 GStreamer 1.28，支持 RK3588 HEVC 解码器所需的新 V4L2 控制。新版用户态组件可使用 [`tools/verify-jm10.py`](tools/verify-jm10.py) 在板上验证。
+镜像取消板级额外安装的 Mesa、OpenCL、Teflon、LiteRT、FFmpeg、GStreamer 和加速验证工具，同时保留 Wi-Fi 和蓝牙所需软件。需要加速功能时可自行安装相应用户态库。使用 Rockchip BSP 驱动及配套用户态库的场景可选择 `vendor` 6.1。
+
+[`tools/verify-jm10.py`](tools/verify-jm10.py) 保留 `edge` 的硬件验证功能。依赖额外用户态工具的测试会在缺少工具时显示 `SKIP`。
+
+```bash
+sudo python3 tools/verify-jm10.py
+```
 
 以上版本是实机测试记录，构建时的小版本会随内核分支更新。`legacy`、外接 DSA 交换机变体及其他外设功能待进一步实机验证。
 
 ### 无线网卡
 
-板载模组丝印为 `AP6275PR3 C115202F`，芯片是 Broadcom BCM43752A2。该模组走 PCIe，不是 SDIO：Rockchip vendor 6.1 的 `dhd_config.c` 把 `ap6275p` 映射到 PCIe 固件 `bcm43752a2_pcie_ag`，所有使用该模组的 BSP 设备树都没有 `&sdio` 节点，vendor 6.1 的启动日志里也看不到 SDIO 控制器。
+板载模组丝印为 `AP6275PR3 C115202F`，芯片是 Broadcom BCM43752A2。JM10 的无线模组使用 PCIe 接口。Rockchip vendor 6.1 的 `dhd_config.c` 把 `ap6275p` 映射到 PCIe 固件 `bcm43752a2_pcie_ag`。实机枚举的 PCI ID 为 `14e4:449d`。
 
 `current` 和 `edge` 改用上游 `brcmfmac` 驱动，PCI ID 为 `14e4:449d`，固件 `brcmfmac43752-pcie.bin`、`.clm_blob` 和 `.txt` 由 `armbian-firmware` 提供。设备树沿用 vendor 接线：PCIe 复位为 GPIO1 PB4，模组电源使能为 GPIO0 PB2（`vcc3v3_pcie30` 稳压器），host wake 为 GPIO3 PB1。WiFi 节点参考上游 `rk3588-blueberry-edge-v12-linux.dts` 的写法。
 
 蓝牙经 uart1 由 `brcm_patchram_plus` 处理，固件为 `BCM4362A2.hcd`。
 
-实机验证结果：`lspci` 显示 `14e4:449d` BCM43752 rev 02，`brcmfmac` 绑定成功并加载 `brcmfmac43752-pcie` 固件。接口由 `wlan0` 改名为 `wlP2p33s0`，这是 brcmfmac 的默认命名。日志里的 `no txcap_blob available` 只表示缺少可选 blob，不影响工作。
+`edge` 实机已枚举 BCM43752 rev 02，`brcmfmac` 绑定成功并加载 `brcmfmac43752-pcie` 固件。系统将 `wlan0` 改名为 `wlP2p33s0`。日志中的 `no txcap_blob available` 表示缺少可选固件文件，驱动会继续初始化。Wi-Fi 扫描、实际连接及 `current` 的实机测试待验证。
 
 板上确认无线：
 
 ```bash
-lspci -nn | grep -i broadcom
+lspci -nnk -d 14e4:449d
 dmesg | grep -i brcmfmac
+readlink -f /sys/bus/pci/devices/0002:21:00.0/of_node
 iw dev
 ```
 
-镜像使用 netplan 和 systemd-networkd，没有 NetworkManager。连接 WiFi 时在 `/etc/netplan` 增加一份无线配置，注意接口名是 `wl*` 而不是 `wlan*`：
+最小镜像使用 netplan 和 systemd-networkd。连接 Wi-Fi 时在 `/etc/netplan` 增加一份无线配置，根据 `iw dev` 确认实际接口名。
 
 ```yaml
 network:
@@ -76,6 +83,55 @@ cd yjh-jm10-armbian
 镜像和 SHA-256 校验文件位于 `output/images/`。默认文件名包含 Armbian 版本、板型、发行版和内核版本，例如 `Armbian-unofficial_27.02.0-trunk_Yjh-jm10-3588_trixie_current_6.18.68_minimal.img`。
 
 板级配置见 [JM10 板卡配置](config/boards/yjh-jm10-3588.csc)。设备树和内核补丁分别位于 [`vendor` 6.1](userpatches/kernel/rk35xx-vendor-6.1/)、[`current` 6.18](userpatches/kernel/archive/rockchip64-6.18/) 和 [`edge` 7.3](userpatches/kernel/archive/rockchip64-7.3/)。
+
+### Rockchip BSP 硬件加速镜像
+
+`vendor` 6.1 已包含 Mali Valhall、Rockchip MPP、RGA 和 RKNPU 内核驱动。启用 `jm10-bsp` 预设可集成对应用户态库和工具。
+
+| 组件 | 集成内容 |
+| --- | --- |
+| GPU | Mali G610 g29p1，EGL/OpenGL ES、Vulkan、OpenCL |
+| VPU | Rockchip MPP 1.1.0（API 1.3.10），`mpi_dec_test`、`mpi_enc_test`、RKMPP FFmpeg |
+| 2D 加速 | librga 1.10.6、`rgaImDemo`，FFmpeg RGA 滤镜 |
+| NPU | RKNN Runtime 2.5.0、C/C++ API 头文件、兼容 Python 版本的 Toolkit-Lite2 |
+
+预设默认使用 Ubuntu 24.04 Noble（Python 3.12），以支持 RKNN Toolkit-Lite2。Debian Trixie 和 Ubuntu 26.04 也可编译 BSP 镜像，其中 RKNN 提供 C/C++ 运行库。官方 Toolkit-Lite2 2.5.0 的 wheel 支持 Python 3.10、3.11 和 3.12，预设会按实际 Python 版本安装。
+
+```bash
+./compile.sh build jm10-bsp
+./compile.sh build jm10-bsp RELEASE=trixie
+```
+
+对应配置文件为 [`userpatches/config-jm10-bsp.conf`](userpatches/config-jm10-bsp.conf)，集成逻辑见 [`extensions/jm10-vendor-bsp.sh`](extensions/jm10-vendor-bsp.sh)。BSP 镜像文件名包含 `-bsp` 后缀，便于识别。
+
+刷机后可使用以下命令检查用户态驱动和硬件设备。
+
+```bash
+ls /dev/mali0 /dev/mpp_service /dev/rga
+sudo cat /sys/kernel/debug/rknpu/version
+eglinfo -B
+vulkaninfo --summary
+clinfo -l
+ffmpeg -hide_banner -decoders | grep rkmpp
+ffmpeg -hide_banner -encoders | grep rkmpp
+ffmpeg -hide_banner -filters | grep rkrga
+/opt/jm10-rknn/bin/python -c 'from rknnlite.api import RKNNLite'
+```
+
+RKNN Python 环境位于 `/opt/jm10-rknn`，仅在支持的 Python 版本下提供。RKNN 推理需要转换好的 RK3588 `.rknn` 模型。
+
+使用 [`tools/verify-jm10-bsp.py`](tools/verify-jm10-bsp.py) 在实机验证 GPU OpenCL 计算、RKMPP H.264/HEVC/AV1 解码、H.264/HEVC 编码、RGA 各核心缩放以及 RKNN MobileNet 三核心推理。脚本核对像素、向量计算结果和 NPU 分类结果，还会检查 AP6275P 的 PCIe 设备、驱动、固件和无线接口。
+
+将脚本复制到板上运行。首次运行会下载固定版本的官方 RK3588 MobileNet 示例模型和图片。也可将 `output/jm10-vendor-test-data/` 中的模型和图片复制到脚本所在目录，实现离线测试。
+
+```bash
+sudo python3 verify-jm10-bsp.py
+sudo python3 verify-jm10-bsp.py --offline --scan-wifi
+```
+
+`--scan-wifi` 可选，要求无线接口已启用。脚本使用官方示例的 Shih-Tzu 分类（索引 156）作为 NPU 正确性参考。完整测试仍需在 JM10 实机运行。
+
+用户态组件来源：[Mali](https://github.com/ginkage/libmali-rockchip)、[Rockchip MPP](https://github.com/rockchip-linux/mpp)、[librga](https://github.com/airockchip/librga)、[RKNN Toolkit2](https://github.com/airockchip/rknn-toolkit2)、[FFmpeg Rockchip](https://github.com/nyanmisaka/ffmpeg-rockchip)。
 
 ## Purpose of This Repository
 

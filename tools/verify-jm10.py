@@ -472,30 +472,40 @@ def test_wireless():
     else:
         report("SKIP", "BlueZ 蓝牙控制器", "缺少 bluez")
 
-    # The AP6275P module is a PCIe device, upstream boards use the Broadcom 14e4:449d id.
     wifi_devices = [
-        device.name for device in Path("/sys/bus/pci/devices").glob("*")
+        device for device in Path("/sys/bus/pci/devices").glob("*")
         if read_text(device / "vendor") == "0x14e4" and read_text(device / "device") == "0x449d"
     ]
-    check(wifi_devices, "AP6275P PCIe 设备", ",".join(wifi_devices) or "未发现 14e4:449d 设备")
+    check(wifi_devices, "AP6275P PCIe 设备",
+          ",".join(device.name for device in wifi_devices) or "未发现 14e4:449d 设备")
+
+    dt_devices = [
+        device for device in wifi_devices
+        if "pci14e4,449d" in read_text(device / "of_node/compatible").split("\0")
+        and "lpo" in read_text(device / "of_node/clock-names").split("\0")
+    ]
+    check(dt_devices, "AP6275P 设备树节点",
+          ",".join(device.name for device in dt_devices) or "未找到 PCIe Wi-Fi 节点或 LPO 时钟")
 
     bound = [
-        entry.name for entry in Path("/sys/bus/pci/drivers/brcmfmac").glob("*")
-        if entry.is_symlink()
+        device for device in wifi_devices
+        if (device / "driver").is_symlink() and (device / "driver").resolve().name == "brcmfmac"
     ]
-    check(bound, "brcmfmac 驱动绑定", ",".join(bound) or "驱动未绑定设备")
+    check(bound, "brcmfmac 驱动绑定",
+          ",".join(device.name for device in bound) or "驱动未绑定 AP6275P")
 
-    interfaces = []
-    for interface in Path("/sys/class/net").glob("*"):
-        driver = interface / "device" / "driver"
-        if driver.exists() and driver.resolve().name == "brcmfmac":
-            interfaces.append(interface.name)
-    check(interfaces, "Wi-Fi 接口注册", ",".join(interfaces) or "未发现 brcmfmac 无线接口")
+    bound_paths = {device.resolve() for device in bound}
+    interfaces = [
+        interface.name for interface in Path("/sys/class/net").glob("*")
+        if (interface / "device").resolve() in bound_paths
+    ]
+    check(interfaces, "Wi-Fi 接口注册", ",".join(interfaces) or "未发现 AP6275P 无线接口")
 
     if shutil.which("iw") and interfaces:
         code, output = run("iw", "dev")
-        report("PASS" if code == 0 and "Interface " in output else "FAIL",
-               "iw 无线接口", output or "无输出")
+        registered = re.findall(r"(?m)^\s*Interface\s+(\S+)\s*$", output)
+        check(code == 0 and bool(set(interfaces).intersection(registered)),
+              "iw 无线接口", output or "无输出")
 
 
 def test_kernel_log():
